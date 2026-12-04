@@ -1,7 +1,7 @@
 # data-cleaning
 数据清洗
 
-处理脚本按来源放在 `processor/robocoin/` 和 `processor/interndata-a1/`。
+处理脚本按来源放在 `processor/robocoin/`、`processor/interndata-a1/` 和 `processor/lingbot-gm100/`。
 以下命令均在 `data-cleaning` 目录执行。
 
 ## InternData-A1 转 55D
@@ -91,6 +91,21 @@ bash processor/interndata-a1/aggregate_interndata_a1_stats.sh \
 分别输出 `stats_interndata_a1_{franka,lift2,genie1,split_aloha}.json`。
 保留实测分位数，仅将 state/action 的有效夹爪 `low/high` 固定为 `[0,1]`；
 单臂缺失的右夹爪保持无效。详见 [InternData-A1 汇总规则](doc/aggregate_interndata_a1_stats.md)。
+
+## Lingbot-GM100 汇总训练统计
+
+先为每个子数据集生成 `meta/causal_action_stats.json`，再按 `robot_type` 分成三个型号汇总：
+
+```bash
+bash processor/lingbot-gm100/aggregate_lingbot_gm100_stats.sh \
+  /mnt/obs/egodata/Pretrain/Lingbot-GM100/standard_v3 \
+  /path/to/training_statistics --dry-run
+```
+
+验证通过后去掉 `--dry-run` 正式汇总。支持 `--robots agibot_g1 agilex_cobot_magic galaxea_r1pro`
+选择型号，分别输出 `stats_lingbot_gm100_<robot_type>.json`；依赖只有 NumPy。
+复用 RoboCOIN 的合并规则，夹爪使用统计边界，有效四元数固定为 `[-1,1]`。
+详见 [Lingbot-GM100 汇总规则](doc/aggregate_lingbot_gm100_stats.md)。
 
 ## 转换规则文档
 
