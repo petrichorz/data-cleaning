@@ -11,7 +11,7 @@ python_bin=${PYTHON_BIN:-python3}
 usage() {
     printf '用法：bash %s [standard根目录] [输出目录] [其他汇总选项]\n' "$0"
     printf '可填写脚本顶部的 dataset_root 和 output_dir 后直接运行。\n'
-    printf '其他选项：--groups egostandard egostandard_body、--bounds min_max、--dry-run。\n'
+    printf '其他选项：--bounds min_max、--dry-run。输出文件为 stats_egosuite.json。\n'
 }
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
     usage

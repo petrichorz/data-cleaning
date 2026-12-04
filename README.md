@@ -109,7 +109,7 @@ bash processor/lingbot-gm100/aggregate_lingbot_gm100_stats.sh \
 
 ## EgoSuite 汇总训练统计
 
-先为各子集计算 `meta/causal_action_stats.json`，再分别汇总 `EgoStandard` 和 `EgoStandard-body`：
+先为各子集计算 `meta/causal_action_stats.json`，再将 `EgoStandard` 和 `EgoStandard-body` 统一汇总：
 
 ```bash
 bash processor/egosuite/aggregate_egosuite_stats.sh \
@@ -117,8 +117,7 @@ bash processor/egosuite/aggregate_egosuite_stats.sh \
   /path/to/training_statistics --dry-run
 ```
 
-去掉 `--dry-run` 正式写入 `stats_egosuite_egostandard.json` 和 `stats_egosuite_egostandard_body.json`。
-支持 `--groups egostandard egostandard_body` 选择来源，依赖只有 NumPy。
+去掉 `--dry-run` 正式写入一份 `stats_egosuite.json`，依赖只有 NumPy。
 有效四元数四维保持 `[-1,1]`，夹爪使用统计边界。
 详见 [EgoSuite 汇总规则](doc/aggregate_egosuite_stats.md)。
 

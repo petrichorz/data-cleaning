@@ -1,4 +1,4 @@
-"""验证 EgoSuite 来源隔离、统计边界和失败时的文件保留。"""
+"""验证全部 EgoSuite 子集统一合并、统计边界和失败时的文件保留。"""
 
 from contextlib import redirect_stderr, redirect_stdout
 import copy
@@ -112,49 +112,48 @@ class EgoSuiteAggregateTests(unittest.TestCase):
                 self.assertEqual(stats["valid"][24:28], [False] * 4)
             self.assertEqual(result["provenance"]["quaternion_bounds"], [-1, 1])
 
-    def test_nested_discovery_uses_exact_prefixes_and_deduplicates(self):
+    def test_nested_discovery_includes_both_prefixes_and_deduplicates(self):
         a = self.source("package/EgoStandard__same_task")
         b = self.source("package/nested/EgoStandard-body__same_task")
-        # 兼容没有 custom.source / robot_type 的元数据，分组仍由明确前缀决定。
+        # 兼容没有 custom.source / robot_type 的元数据。
         (a.parent / "info.json").write_text("{}")
-        groups = aggregator.discover_source_groups([self.root / "datasets", a.parent.parent])
-        self.assertEqual(groups["egostandard"], [a.parent.parent])
-        self.assertEqual(groups["egostandard_body"], [b.parent.parent])
-        self.assertEqual(aggregator.discover_source_groups([self.root / "datasets"], ["egostandard_body"]),
-                         {"egostandard_body": [b.parent.parent]})
+        roots = aggregator.discover_dataset_roots([self.root / "datasets", a.parent.parent])
+        self.assertCountEqual(roots, [a.parent.parent, b.parent.parent])
 
-    def test_cli_separates_sources_and_preserves_inputs(self):
+    def test_cli_merges_both_prefixes_into_one_file_and_preserves_inputs(self):
         paths = [self.source(samples=(1.0, 3.0)), self.source("EgoStandard__task_b", samples=(5.0,)),
                  self.source("EgoStandard-body__task_a", samples=(100.0,))]
         before = [p.read_bytes() for p in paths]
         output = self.root / "statistics"
         code, _, errors = self.run_main("--dataset-root", self.root / "datasets", "--output-dir", output)
         self.assertEqual(code, 0, errors)
-        self.assertEqual(len(list(output.glob("*.json"))), 2)
-        for prefix, group, expected, count in (("EgoStandard", "egostandard", 3.0, 2),
-                                                ("EgoStandard-body", "egostandard_body", 100.0, 1)):
-            data = json.loads((output / f"stats_egosuite_{group}.json").read_text())
-            self.assertEqual(data["state"]["mean"][14], expected)
-            self.assertEqual(data["state"]["low"][17:21], [-1.0] * 4)
-            self.assertEqual(data["action"]["low"][24:28], [-1.0] * 4)
-            self.assertEqual(data["provenance"]["source_group"], prefix)
-            self.assertEqual(data["provenance"]["embodiment"], group)
-            self.assertEqual(data["provenance"]["dataset_count"], count)
-            self.assertEqual(len(data["provenance"]["input_statistics"]), count)
+        self.assertEqual([p.name for p in output.glob("*.json")], ["stats_egosuite.json"])
+        data = json.loads((output / "stats_egosuite.json").read_text())
+        for kind, shift in (("state", 0.0), ("action", 0.125)):
+            population = np.array([1.0, 3.0, 5.0, 100.0]) + shift
+            self.assertAlmostEqual(data[kind]["mean"][14], population.mean())
+            self.assertAlmostEqual(data[kind]["std"][14], population.std())
+            self.assertEqual(data[kind]["count"], [4])
+            self.assertEqual(data[kind]["low"][17:21], [-1.0] * 4)
+            self.assertEqual(data[kind]["low"][24:28], [-1.0] * 4)
+        self.assertEqual(data["provenance"]["embodiment"], "egosuite")
+        self.assertEqual(data["provenance"]["dataset_count"], 3)
+        self.assertEqual(len(data["provenance"]["input_statistics"]), 3)
+        self.assertNotIn("source_group", data["provenance"])
         self.assertEqual(before, [p.read_bytes() for p in paths])
 
-    def test_failed_group_preserves_output_and_other_group_continues(self):
+    def test_any_bad_subset_preserves_existing_combined_output(self):
         self.source()
-        bad = self.source("EgoStandard__task_b")
-        self.source("EgoStandard-body__task_a")
+        self.source("EgoStandard__task_b")
+        bad = self.source("EgoStandard-body__task_a")
         record = json.loads(bad.read_text())
         record["provenance"]["columns"]["target_offset"] = 1
         output = self.root / "statistics"
         output.mkdir()
-        old_output = output / "stats_egosuite_egostandard.json"
+        old_output = output / "stats_egosuite.json"
         old_output.write_bytes(b"previous complete statistics")
-        for text, error in ((None, "Missing per-dataset statistics"), ("{invalid", "汇总失败 egostandard"),
-                            ('{"provenance": null}', "汇总失败 egostandard"), (json.dumps(record), "columns")):
+        for text, error in ((None, "Missing per-dataset statistics"), ("{invalid", "汇总失败 egosuite"),
+                            ('{"provenance": null}', "汇总失败 egosuite"), (json.dumps(record), "columns")):
             with self.subTest(error=error, text=text):
                 if text is None:
                     bad.unlink()
@@ -164,44 +163,50 @@ class EgoSuiteAggregateTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(error, errors)
                 self.assertEqual(old_output.read_bytes(), b"previous complete statistics")
-                self.assertTrue((output / "stats_egosuite_egostandard_body.json").is_file())
+                self.assertEqual([p.name for p in output.glob("*.json")], ["stats_egosuite.json"])
 
     def test_dry_run_validates_and_creates_no_output(self):
         path = self.source()
+        other = self.source("EgoStandard-body__task_a")
         output = self.root / "not created"
         args = ("--dataset-root", self.root / "datasets", "--output-dir", output, "--dry-run")
         code, stdout, errors = self.run_main(*args)
         self.assertEqual(code, 0, errors)
         self.assertIn(str(path), stdout)
+        self.assertIn(str(other), stdout)
         self.assertIn("验证通过", stdout)
         self.assertFalse(output.exists())
-        path.write_text("{}")
+        other.write_text("{}")
         self.assertEqual(self.run_main(*args)[0], 1)
-        path.unlink()
+        other.unlink()
         self.assertEqual(self.run_main(*args)[0], 1)
         self.assertFalse(output.exists())
 
-    def test_selection_deduplicates_and_ignores_unselected_statistics(self):
-        self.source()
-        self.source("EgoStandard-body__task_a").unlink()
+    def test_multiple_roots_and_overlapping_inputs_merge_once(self):
+        a = self.source(samples=(1.0, 3.0))
+        b = self.source("EgoStandard-body__task_a", samples=(5.0,))
         output = self.root / "statistics"
-        code, stdout, errors = self.run_main("--dataset-root", self.root / "datasets", "--output-dir", output,
-                                           "--groups", "egostandard", "egostandard")
+        code, stdout, errors = self.run_main("--dataset-root", self.root / "datasets", a.parent.parent,
+                                           b.parent.parent, "--output-dir", output)
         self.assertEqual(code, 0, errors)
         self.assertEqual(stdout.count("汇总成功"), 1)
         self.assertEqual(len(list(output.glob("*.json"))), 1)
+        data = json.loads((output / "stats_egosuite.json").read_text())
+        self.assertEqual(data["provenance"]["dataset_count"], 2)
+        self.assertEqual(data["state"]["count"], [3])
+        self.assertEqual(data["state"]["mean"][14], 3.0)
 
-    def test_unmatched_selection_or_missing_root_fails(self):
-        self.source()
+    def test_missing_or_empty_dataset_root_fails(self):
         output = self.root / "statistics"
-        self.assertEqual(self.run_main("--dataset-root", self.root / "datasets", "--output-dir", output,
-                                       "--groups", "egostandard_body")[0], 1)
-        self.assertFalse(output.exists())
-        with self.assertRaises(SystemExit) as context:
-            self.run_main("--dataset-root", self.root / "absent", "--output-dir", output)
-        self.assertEqual(context.exception.code, 2)
+        empty = self.root / "empty"
+        empty.mkdir()
+        for root in (self.root / "absent", empty):
+            with self.assertRaises(SystemExit) as context:
+                self.run_main("--dataset-root", root, "--output-dir", output)
+            self.assertEqual(context.exception.code, 2)
+            self.assertFalse(output.exists())
 
-    def test_invalid_names_or_metadata_fail_even_when_unselected(self):
+    def test_invalid_names_or_metadata_fail(self):
         cases = (("Unknown__task", {}), ("EgoStandard__", {}),
                  ("EgoStandard__task", {"custom": {"source": "EgoStandard-body/mcap/task"}}),
                  ("EgoStandard__task", {"custom": {"source": None}}),
@@ -212,8 +217,7 @@ class EgoSuiteAggregateTests(unittest.TestCase):
                 path = self.source(f"case_{index}/{name}")
                 (path.parent / "info.json").write_text(json.dumps(info))
                 with self.assertRaises(SystemExit) as context:
-                    self.run_main("--dataset-root", path.parent.parent, "--output-dir", output,
-                                  "--groups", "egostandard_body")
+                    self.run_main("--dataset-root", path.parent.parent, "--output-dir", output)
                 self.assertEqual(context.exception.code, 2)
                 self.assertFalse(output.exists())
 
@@ -247,17 +251,16 @@ class EgoSuiteAggregateTests(unittest.TestCase):
         result = aggregator.aggregate_statistics([path])
         self.assertEqual(result["provenance"]["dataset_roots"], [source_root])
 
-    def test_output_cannot_alias_unselected_source_statistics(self):
+    def test_output_cannot_alias_source_statistics(self):
         self.source()
         other = self.source("EgoStandard-body__task_a")
         before = other.read_bytes()
         output = self.root / "statistics"
         output.mkdir()
-        alias = output / "stats_egosuite_egostandard.json"
+        alias = output / "stats_egosuite.json"
         alias.symlink_to(other)
         with self.assertRaises(SystemExit) as context:
-            self.run_main("--dataset-root", self.root / "datasets", "--output-dir", output,
-                          "--groups", "egostandard")
+            self.run_main("--dataset-root", self.root / "datasets", "--output-dir", output)
         self.assertEqual(context.exception.code, 2)
         self.assertTrue(alias.is_symlink())
         self.assertEqual(before, other.read_bytes())
@@ -269,9 +272,9 @@ class EgoSuiteAggregateTests(unittest.TestCase):
         options = dict(cwd=self.root, env={**os.environ, "PYTHON_BIN": sys.executable},
                        text=True, capture_output=True)
         result = subprocess.run(["bash", str(script), str(path.parent.parent), str(output),
-                                 "--groups", "egostandard", "--bounds", "min_max"], **options)
+                                 "--bounds", "min_max"], **options)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        data = json.loads((output / "stats_egosuite_egostandard.json").read_text())
+        data = json.loads((output / "stats_egosuite.json").read_text())
         self.assertAlmostEqual(data["state"]["low"][28], 0.2)
         self.assertAlmostEqual(data["state"]["high"][28], 0.6)
         self.assertEqual(subprocess.run(["bash", str(script), "--help"], **options).returncode, 0)
