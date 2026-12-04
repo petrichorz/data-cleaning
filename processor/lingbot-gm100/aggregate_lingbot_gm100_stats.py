@@ -22,8 +22,6 @@ ROBOT_TYPES = {
 }
 TEMPLATE_ID = "unified55-xyzw-absolute-gripper-hand-v4"
 ROTATION_GROUPS = [[17, 18, 19, 20], [24, 25, 26, 27]]
-QUATERNION_LOW = (-1.0, -1.0, -1.0, 0.0)
-QUATERNION_HIGH = (1.0, 1.0, 1.0, 1.0)
 
 
 def discover_robot_groups(dataset_roots, robots=None):
@@ -45,7 +43,7 @@ def discover_robot_groups(dataset_roots, robots=None):
 
 
 def aggregate_statistics(paths, *, bounds="q01_q99"):
-    """校验 Unified55 口径，为 w >= 0 的 xyzw 四元数设置固定训练边界。"""
+    """校验 Unified55 口径；夹爪与其他标量维度使用相同的统计边界。"""
     result = _common.aggregate_statistics(paths, bounds=bounds)
     provenance = result["provenance"]
     if provenance["template_id"] != TEMPLATE_ID:
@@ -53,20 +51,9 @@ def aggregate_statistics(paths, *, bounds="q01_q99"):
     if provenance["rotation_groups"] != ROTATION_GROUPS:
         raise ValueError("Expected Unified55 xyzw quaternion groups")
     for kind in ("state", "action"):
-        stats = result[kind]
-        if len(stats["valid"]) != 55:
+        if len(result[kind]["valid"]) != 55:
             raise ValueError(f"{kind}: expected 55 dimensions")
-        # 训练模板会选择 w >= 0 的半球；只覆盖边界，实测统计完整保留。
-        for group in ROTATION_GROUPS:
-            if all(stats["valid"][index] for index in group):
-                for index, low, high in zip(group, QUATERNION_LOW, QUATERNION_HIGH):
-                    stats["low"][index], stats["high"][index] = low, high
-    provenance.update(
-        data_source="lingbot-gm100",
-        gripper_bounds_policy="same_as_scalar_bounds",
-        quaternion_bounds={"low": list(QUATERNION_LOW), "high": list(QUATERNION_HIGH)},
-        quaternion_bounds_policy="canonical_xyzw_w_nonnegative",
-    )
+    provenance.update(data_source="lingbot-gm100", gripper_bounds_policy="same_as_scalar_bounds")
     return result
 
 
@@ -78,7 +65,7 @@ def main(argv=None):
     parser.add_argument("--robots", nargs="+", choices=list(ROBOT_TYPES),
                         help="仅处理指定型号，默认处理全部三种")
     parser.add_argument("--bounds", choices=("q01_q99", "min_max"), default="q01_q99",
-                        help="标量维度（含夹爪）的统计边界；有效四元数 xyz 为 [-1,1]，w 为 [0,1]")
+                        help="标量维度（含夹爪）的统计边界；有效四元数固定为 [-1,1]")
     parser.add_argument("--dry-run", action="store_true", help="显示输入并验证汇总，不写文件")
     args = parser.parse_args(argv)
     try:

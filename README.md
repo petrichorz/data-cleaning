@@ -104,8 +104,7 @@ bash processor/lingbot-gm100/aggregate_lingbot_gm100_stats.sh \
 
 验证通过后去掉 `--dry-run` 正式汇总。支持 `--robots agibot_g1 agilex_cobot_magic galaxea_r1pro`
 选择型号，分别输出 `stats_lingbot_gm100_<robot_type>.json`；依赖只有 NumPy。
-复用 RoboCOIN 的合并规则，夹爪使用统计边界；有效 xyzw 四元数的
-`low=[-1,-1,-1,0]`、`high=[1,1,1,1]`，对应训练模板的 `w >= 0` 约定。
+复用 RoboCOIN 的合并规则，夹爪使用统计边界，有效四元数固定为 `[-1,1]`。
 详见 [Lingbot-GM100 汇总规则](doc/aggregate_lingbot_gm100_stats.md)。
 
 ## 转换规则文档

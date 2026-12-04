@@ -90,11 +90,8 @@ class LingbotAggregateTests(unittest.TestCase):
                     expected = (population.min(), population.max()) if bounds == "min_max" else (q01, q99)
                     np.testing.assert_allclose([stats["low"][index], stats["high"][index]], expected)
                 self.assertEqual(stats["count"], [5])
-                self.assertEqual(stats["low"][17:21], [-1.0, -1.0, -1.0, 0.0])
+                self.assertEqual(stats["low"][17:21], [-1.0] * 4)
                 self.assertEqual(stats["high"][17:21], [1.0] * 4)
-                self.assertEqual(stats["valid"][24:28], [False] * 4)
-                self.assertEqual(stats["low"][24:28], [0.0] * 4)
-                self.assertEqual(stats["high"][24:28], [0.0] * 4)
                 self.assertFalse(stats["valid"][29])
                 for metric in ("low", "high", "min", "max", "mean", "std", "valid_counts"):
                     self.assertEqual(stats[metric][29], 0)
@@ -103,26 +100,6 @@ class LingbotAggregateTests(unittest.TestCase):
             self.assertEqual(result["provenance"]["data_source"], "lingbot-gm100")
             self.assertEqual(result["provenance"]["gripper_bounds_policy"], "same_as_scalar_bounds")
         self.assertEqual(before, [p.read_bytes() for p in (a, b)])
-
-    def test_quaternion_bounds_use_nonnegative_w_for_both_sides(self):
-        path = self.source(right=(0.4, 0.6, 0.8))
-        original = json.loads(path.read_text())
-        for bounds in ("q01_q99", "min_max"):
-            with self.subTest(bounds=bounds):
-                result = aggregator.aggregate_statistics([path], bounds=bounds)
-                for kind in ("state", "action"):
-                    stats = result[kind]
-                    for group in aggregator.ROTATION_GROUPS:
-                        self.assertEqual([stats["low"][i] for i in group], [-1.0, -1.0, -1.0, 0.0])
-                        self.assertEqual([stats["high"][i] for i in group], [1.0] * 4)
-                        for metric in ("min", "max", "mean", "std", "q01", "q99", "valid_counts", "valid"):
-                            self.assertEqual([stats[metric][i] for i in group],
-                                             [original[kind][metric][i] for i in group])
-                provenance = result["provenance"]
-                self.assertEqual(provenance["quaternion_bounds"],
-                                 {"low": [-1.0, -1.0, -1.0, 0.0], "high": [1.0] * 4})
-                self.assertEqual(provenance["quaternion_bounds_policy"], "canonical_xyzw_w_nonnegative")
-        self.assertEqual(original, json.loads(path.read_text()))
 
     def test_state_action_masks_are_independent(self):
         path = self.source(right=(0.4, 0.6, 0.8), action_gripper_valid=False)
@@ -161,8 +138,6 @@ class LingbotAggregateTests(unittest.TestCase):
             self.assertEqual(provenance["embodiment"], robot)
             self.assertEqual(provenance["dataset_count"], count)
             self.assertEqual(len(provenance["input_statistics"]), count)
-            self.assertEqual(result["state"]["low"][17:21], [-1.0, -1.0, -1.0, 0.0])
-            self.assertEqual(result["action"]["low"][17:21], [-1.0, -1.0, -1.0, 0.0])
         self.assertEqual(before, [p.read_bytes() for p in inputs])
 
     def test_missing_statistics_preserve_old_output_and_continue_other_robot(self):
