@@ -1,7 +1,7 @@
 # data-cleaning
 数据清洗
 
-处理脚本按来源放在 `processor/robocoin/`、`processor/interndata-a1/` 和 `processor/lingbot-gm100/`。
+处理脚本按来源放在 `processor/robocoin/`、`processor/interndata-a1/`、`processor/lingbot-gm100/` 和 `processor/egosuite/`。
 以下命令均在 `data-cleaning` 目录执行。
 
 ## InternData-A1 转 55D
@@ -106,6 +106,21 @@ bash processor/lingbot-gm100/aggregate_lingbot_gm100_stats.sh \
 选择型号，分别输出 `stats_lingbot_gm100_<robot_type>.json`；依赖只有 NumPy。
 复用 RoboCOIN 的合并规则，夹爪使用统计边界，有效四元数固定为 `[-1,1]`。
 详见 [Lingbot-GM100 汇总规则](doc/aggregate_lingbot_gm100_stats.md)。
+
+## EgoSuite 汇总训练统计
+
+先为各子集计算 `meta/causal_action_stats.json`，再分别汇总 `EgoStandard` 和 `EgoStandard-body`：
+
+```bash
+bash processor/egosuite/aggregate_egosuite_stats.sh \
+  /mnt/obs/egodata/egosuite_processed/v0/standard \
+  /path/to/training_statistics --dry-run
+```
+
+去掉 `--dry-run` 正式写入 `stats_egosuite_egostandard.json` 和 `stats_egosuite_egostandard_body.json`。
+支持 `--groups egostandard egostandard_body` 选择来源，依赖只有 NumPy。
+有效四元数四维保持 `[-1,1]`，夹爪使用统计边界。
+详见 [EgoSuite 汇总规则](doc/aggregate_egosuite_stats.md)。
 
 ## 转换规则文档
 
