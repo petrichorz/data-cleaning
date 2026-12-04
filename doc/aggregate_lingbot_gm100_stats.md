@@ -68,8 +68,12 @@ python3 -B processor/lingbot-gm100/aggregate_lingbot_gm100_stats.py \
 - `min/max` 取有效子集的极值；全部无效的维度为零，`valid=false`。
 - `q01=min(子集 q01)`、`q99=max(子集 q99)`，结果是分位数包络，不是总体分位数。
 - 默认 `low/high` 取上述包络；`--bounds min_max` 改用实测极值。
-- 有效四元数的 `low/high` 固定为 `[-1,1]`；实测统计保持原值。
+- 有效四元数按 xyzw 设置 `low=[-1,-1,-1,0]`、`high=[1,1,1,1]`；实测统计保持原值。
 - 夹爪随其他标量维度使用所选统计边界，不强制设为 `[0,1]`，不裁剪原始数据。
+
+四元数边界对应训练模板选择 `w >= 0` 半球后的表示，state/action 的左右两组均应用，
+与 `--bounds` 无关。全部无效的四元数组保持 `low=high=[0,0,0,0]`。
+汇总脚本只设置训练边界，不对输入统计做四元数符号变换。
 
 仅接受 `unified55-xyzw-absolute-gripper-hand-v4` 模板、55D、Unified55 xyzw 四元数组的
 直接计算结果（`exact` 或 `reservoir`，总体标准差 `std_ddof=0`）。
@@ -85,6 +89,8 @@ python3 -B processor/lingbot-gm100/aggregate_lingbot_gm100_stats.py \
 每种型号验证和合并成功后才原子替换对应输出，禁止输出覆盖任何已发现子集的统计文件。
 输出保留输入路径、原始 provenance，并记录 `data_source=lingbot-gm100`、
 `robot_type`、`embodiment`、`dataset_count` 和夹爪边界策略。
+`quaternion_bounds` 用 `low/high` 四维数组记录上述 xyzw 边界，
+`quaternion_bounds_policy=canonical_xyzw_w_nonnegative` 标记其半球约定。
 训练配置需自行引用输出文件。失败或跳过的型号可能保留旧文件，请以本轮结束摘要为准。
 
 验证：
